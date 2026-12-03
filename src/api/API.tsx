@@ -8,7 +8,8 @@ const githubHeaders: HeadersInit = {
 const ensureOk = (response: Response) => {
   if (response.ok) return;
 
-  if (response.status === 403) {
+  // GitHub answers an exhausted rate limit with 403 or 429.
+  if (response.status === 403 || response.status === 429) {
     throw new Error('GitHub API rate limit reached. Try again in a little while.');
   }
 
@@ -90,9 +91,11 @@ const normalizeSkill = (value: string) => {
   return knownSkills[key] || null;
 };
 
+// Known skills named in a search, e.g. "python developer" -> ["Python"].
 const skillsFromQuery = (query: string) => {
   const tokens = query.toLowerCase().split(/[^a-z0-9+#.]+/).filter(Boolean);
-  return tokens.map(normalizeSkill).filter((skill): skill is string => Boolean(skill));
+  const skills = tokens.map(normalizeSkill).filter((skill): skill is string => Boolean(skill));
+  return [...new Set(skills)];
 };
 
 const searchGithubUser = async (username: string): Promise<Candidate> => {
@@ -194,4 +197,4 @@ const searchGithubCandidates = async (
   };
 };
 
-export { searchGithubCandidates, searchGithubUser };
+export { searchGithubCandidates, searchGithubUser, skillsFromQuery };

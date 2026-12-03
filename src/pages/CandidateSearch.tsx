@@ -9,44 +9,17 @@ import {
   IoLocationOutline,
   IoSearchOutline,
 } from 'react-icons/io5';
-import { searchGithubCandidates } from '../api/API';
+import { searchGithubCandidates, skillsFromQuery } from '../api/API';
 import type { Candidate } from '../interfaces/Candidate.interface';
 import CandidateCard from '../components/CandidateCard';
+import { candidateKey, readCollection, toggleCollectionCandidate } from '../utils/candidateStorage';
 
 type ExperienceFilter = 'any' | 'junior' | 'mid' | 'senior';
 type SortMode = 'best' | 'followers' | 'repositories';
 type ViewMode = 'list' | 'grid';
 
-type StoredCollectionKey = 'shortlistedCandidates' | 'storedCandidates';
-
 const DEFAULT_QUERY = 'react developer';
 const DEFAULT_SKILLS = ['React', 'JavaScript', 'TypeScript'];
-
-const readCollection = (key: StoredCollectionKey): Candidate[] => {
-  const stored = localStorage.getItem(key);
-  if (!stored) return [];
-
-  try {
-    return JSON.parse(stored) as Candidate[];
-  } catch {
-    localStorage.removeItem(key);
-    return [];
-  }
-};
-
-const candidateKey = (candidate: Candidate) => String(candidate.id ?? candidate.login ?? 'unknown');
-
-const toggleCollectionCandidate = (key: StoredCollectionKey, candidate: Candidate) => {
-  const current = readCollection(key);
-  const targetKey = candidateKey(candidate);
-  const alreadyStored = current.some((item) => candidateKey(item) === targetKey);
-  const updated = alreadyStored
-    ? current.filter((item) => candidateKey(item) !== targetKey)
-    : [candidate, ...current];
-
-  localStorage.setItem(key, JSON.stringify(updated));
-  return updated;
-};
 
 const yearsOnGithub = (createdAt?: string) => {
   if (!createdAt) return null;
@@ -141,6 +114,9 @@ const CandidateSearch = () => {
       const data = await searchGithubCandidates(query);
       setResults(data.candidates);
       setTotalCount(data.totalCount);
+      // Skill chips from the previous search (e.g. the default React / JavaScript /
+      // TypeScript) would hide every result of a search like "python developer".
+      setSkills(skillsFromQuery(query));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to search GitHub candidates.');
     } finally {
@@ -267,7 +243,11 @@ const CandidateSearch = () => {
 
           <div className='filter-section'>
             <h2>Sort by</h2>
-            <select value={sortMode} onChange={(event) => setSortMode(event.target.value as SortMode)}>
+            <select
+              value={sortMode}
+              onChange={(event) => setSortMode(event.target.value as SortMode)}
+              aria-label='Sort results'
+            >
               <option value='best'>Best match</option>
               <option value='followers'>Most followers</option>
               <option value='repositories'>Most repositories</option>
@@ -290,11 +270,12 @@ const CandidateSearch = () => {
                   <option value='repositories'>Repositories</option>
                 </select>
               </label>
-              <div className='view-toggle' aria-label='Results view'>
+              <div className='view-toggle' role='group' aria-label='Results view'>
                 <button
                   type='button'
                   className={viewMode === 'grid' ? 'active' : ''}
                   onClick={() => setViewMode('grid')}
+                  aria-pressed={viewMode === 'grid'}
                   aria-label='Grid view'
                 >
                   <IoGridOutline aria-hidden='true' />
@@ -303,6 +284,7 @@ const CandidateSearch = () => {
                   type='button'
                   className={viewMode === 'list' ? 'active' : ''}
                   onClick={() => setViewMode('list')}
+                  aria-pressed={viewMode === 'list'}
                   aria-label='List view'
                 >
                   <IoListOutline aria-hidden='true' />
