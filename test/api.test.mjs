@@ -32,3 +32,69 @@ test('a 429 from GitHub is reported as a rate limit', async () => {
   globalThis.fetch = async () => json({ message: 'secondary rate limit' }, 429);
   await assert.rejects(api.searchGithubCandidates('react'), /rate limit/i);
 });
+
+// A fake GitHub: one search result with `owners` repo owners, and profiles.
+const fakeGithub = ({ owners, profileStatus = () => 200, headers = () => ({}) }) => {
+  const calls = { search: 0, users: [], inFlight: 0, maxInFlight: 0 };
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes('/search/repositories')) {
+      calls.search += 1;
+      return json({
+        total_count: owners.length,
+        items: owners.map((login, i) => ({
+          owner: { id: i + 1, login, avatar_url: '', html_url: `https://github.com/${login}`, type: 'User' },
+          language: 'Python', topics: [], stargazers_count: 10 - i,
+        })),
+      });
+    }
+    const login = decodeURIComponent(u.split('/users/')[1]);
+    calls.users.push(login);
+    calls.inFlight += 1;
+    calls.maxInFlight = Math.max(calls.maxInFlight, calls.inFlight);
+    await new Promise((r) => setTimeout(r, 2));
+    calls.inFlight -= 1;
+    const status = profileStatus(login, calls.users.length);
+    return new Response(JSON.stringify(status === 200 ? { login, created_at: '2015-01-01T00:00:00Z', location: 'Earth' } : { message: 'rate limit' }), {
+      status,
+      headers: { 'Content-Type': 'application/json', ...headers(login, calls.users.length) },
+    });
+  };
+  return calls;
+};
+
+test('repeating a search costs no GitHub calls; profiles are reused across searches', async () => {
+  api.resetGithubCache();
+  const calls = fakeGithub({ owners: ['ann', 'bob', 'cat'] });
+  await api.searchGithubCandidates('python developer');
+  assert.deepEqual([calls.search, calls.users.length], [1, 3]);
+  await api.searchGithubCandidates('python developer');
+  assert.deepEqual([calls.search, calls.users.length], [1, 3]);
+  await api.searchGithubCandidates('python django'); // new search, same people
+  assert.deepEqual([calls.search, calls.users.length], [2, 3]);
+});
+
+test('profiles load at most 4 at a time', async () => {
+  api.resetGithubCache();
+  const calls = fakeGithub({ owners: Array.from({ length: 12 }, (_, i) => `u${i}`) });
+  const { candidates } = await api.searchGithubCandidates('python');
+  assert.equal(candidates.length, 12);
+  assert.ok(calls.maxInFlight <= 4, `max in flight ${calls.maxInFlight}`);
+});
+
+test('once GitHub says the hour is used up, the rest keep search data and stop calling', async () => {
+  api.resetGithubCache();
+  const reset = Math.floor(Date.now() / 1000) + 3600;
+  const calls = fakeGithub({
+    owners: Array.from({ length: 8 }, (_, i) => `p${i}`),
+    profileStatus: (_login, n) => (n <= 2 ? 200 : 403),
+    headers: (_login, n) => ({ 'x-ratelimit-remaining': String(Math.max(0, 2 - n)), 'x-ratelimit-reset': String(reset) }),
+  });
+  const { candidates } = await api.searchGithubCandidates('python');
+  assert.equal(candidates.length, 8);
+  assert.ok(calls.users.length <= 4, `profile calls ${calls.users.length}`);
+  assert.ok(candidates.every((c) => c.login && c.html_url));
+  // A partial result isn't cached: the same search asks GitHub again later.
+  await api.searchGithubCandidates('python');
+  assert.equal(calls.search, 2);
+});
