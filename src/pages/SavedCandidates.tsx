@@ -1,9 +1,15 @@
 import { useState } from 'react';
 import { IoClose, IoFolderOutline, IoLocationOutline, IoLogoGithub, IoPeopleOutline } from 'react-icons/io5';
 import type { Candidate } from '../interfaces/Candidate.interface';
+import {
+  candidateKey,
+  readCollection,
+  writeCollection,
+  type CandidateCollectionKey,
+} from '../utils/candidateStorage';
 
 type CandidateCollectionProps = {
-  storageKey: 'shortlistedCandidates' | 'storedCandidates';
+  storageKey: CandidateCollectionKey;
   eyebrow: string;
   title: string;
   description: string;
@@ -16,20 +22,6 @@ const formatCount = (value?: number) => {
   return value.toLocaleString();
 };
 
-const candidateKey = (candidate: Candidate) => String(candidate.id ?? candidate.login ?? 'unknown');
-
-const readStoredCandidates = (storageKey: CandidateCollectionProps['storageKey']): Candidate[] => {
-  const stored = localStorage.getItem(storageKey);
-  if (!stored) return [];
-
-  try {
-    return JSON.parse(stored) as Candidate[];
-  } catch {
-    localStorage.removeItem(storageKey);
-    return [];
-  }
-};
-
 const CandidateCollection = ({
   storageKey,
   eyebrow,
@@ -37,12 +29,12 @@ const CandidateCollection = ({
   description,
   emptyTitle,
 }: CandidateCollectionProps) => {
-  const [candidates, setCandidates] = useState<Candidate[]>(() => readStoredCandidates(storageKey));
+  const [candidates, setCandidates] = useState<Candidate[]>(() => readCollection(storageKey));
 
   const removeCandidate = (candidate: Candidate) => {
     const key = candidateKey(candidate);
     const updated = candidates.filter((item) => candidateKey(item) !== key);
-    localStorage.setItem(storageKey, JSON.stringify(updated));
+    writeCollection(storageKey, updated);
     setCandidates(updated);
   };
 
