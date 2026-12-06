@@ -41,6 +41,8 @@ const CandidateCard = ({
 }: CandidateCardProps) => {
   const displayName = candidate.name || candidate.login || 'GitHub candidate';
   const skills = candidate.skills?.length ? candidate.skills : ['GitHub'];
+  const shortlistLabel = isShortlisted ? 'Remove from shortlist' : 'Add to shortlist';
+  const savedLabel = isSaved ? 'Remove from saved' : 'Save candidate';
 
   return (
     <article className={`result-card result-card--${view}${isTopMatch ? ' result-card--top' : ''}`}>
@@ -72,8 +74,8 @@ const CandidateCard = ({
               type='button'
               className={`icon-action${isShortlisted ? ' active' : ''}`}
               onClick={() => onToggleShortlist(candidate)}
-              aria-label={isShortlisted ? 'Remove from shortlist' : 'Add to shortlist'}
-              title={isShortlisted ? 'Remove from shortlist' : 'Add to shortlist'}
+              aria-label={isShortlisted ? `Remove ${displayName} from shortlist` : `Add ${displayName} to shortlist`}
+              title={shortlistLabel}
             >
               {isShortlisted ? <IoStar aria-hidden='true' /> : <IoStarOutline aria-hidden='true' />}
             </button>
@@ -81,8 +83,8 @@ const CandidateCard = ({
               type='button'
               className={`icon-action${isSaved ? ' active' : ''}`}
               onClick={() => onToggleSaved(candidate)}
-              aria-label={isSaved ? 'Remove from saved' : 'Save candidate'}
-              title={isSaved ? 'Remove from saved' : 'Save candidate'}
+              aria-label={isSaved ? `Remove ${displayName} from saved` : `Save ${displayName}`}
+              title={savedLabel}
             >
               {isSaved ? <IoBookmark aria-hidden='true' /> : <IoBookmarkOutline aria-hidden='true' />}
             </button>

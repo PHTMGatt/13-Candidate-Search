@@ -8,7 +8,8 @@ const githubHeaders: HeadersInit = {
 const ensureOk = (response: Response) => {
   if (response.ok) return;
 
-  if (response.status === 403) {
+  // GitHub answers an exhausted rate limit with 403 or 429.
+  if (response.status === 403 || response.status === 429) {
     throw new Error('GitHub API rate limit reached. Try again in a little while.');
   }
 
@@ -90,18 +91,72 @@ const normalizeSkill = (value: string) => {
   return knownSkills[key] || null;
 };
 
+// Known skills named in a search, e.g. "python developer" -> ["Python"].
 const skillsFromQuery = (query: string) => {
   const tokens = query.toLowerCase().split(/[^a-z0-9+#.]+/).filter(Boolean);
-  return tokens.map(normalizeSkill).filter((skill): skill is string => Boolean(skill));
+  const skills = tokens.map(normalizeSkill).filter((skill): skill is string => Boolean(skill));
+  return [...new Set(skills)];
+};
+
+// Unauthenticated GitHub allows 60 core requests an hour and 10 searches a
+// minute. A search used to cost 1 + 12 profile calls every time, so about four
+// searches emptied the hour. Results and profiles are now cached for the
+// session, profiles load a few at a time, and once GitHub says the hour is
+// used up the remaining profiles keep their search data instead of failing.
+const SEARCH_TTL_MS = 10 * 60 * 1000;
+const PROFILE_TTL_MS = 30 * 60 * 1000;
+const PROFILE_CONCURRENCY = 4;
+
+const searchCache = new Map<string, { at: number; result: CandidateSearchResult }>();
+const profileCache = new Map<string, { at: number; profile: Candidate }>();
+let coreLimitedUntil = 0;
+
+const fresh = (at: number, ttl: number) => Date.now() - at < ttl;
+
+const noteRateLimit = (response: Response) => {
+  const remaining = Number(response.headers.get('x-ratelimit-remaining'));
+  const reset = Number(response.headers.get('x-ratelimit-reset'));
+  const limited = response.status === 403 || response.status === 429 || remaining === 0;
+  if (limited) {
+    coreLimitedUntil = Number.isFinite(reset) && reset > 0 ? reset * 1000 : Date.now() + 60_000;
+  }
 };
 
 const searchGithubUser = async (username: string): Promise<Candidate> => {
+  const key = username.toLowerCase();
+  const cached = profileCache.get(key);
+  if (cached && fresh(cached.at, PROFILE_TTL_MS)) return cached.profile;
+
   const response = await fetch(`https://api.github.com/users/${encodeURIComponent(username)}`, {
     headers: githubHeaders,
   });
 
+  noteRateLimit(response);
   ensureOk(response);
-  return (await response.json()) as Candidate;
+  const profile = (await response.json()) as Candidate;
+  profileCache.set(key, { at: Date.now(), profile });
+  return profile;
+};
+
+// Runs `worker` over `items`, at most `limit` at a time, keeping order.
+const mapLimited = async <T, R>(items: T[], limit: number, worker: (item: T) => Promise<R>) => {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const run = async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await worker(items[index]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, run));
+  return results;
+};
+
+// Test hook: forget cached searches, profiles and any rate-limit pause.
+const resetGithubCache = () => {
+  searchCache.clear();
+  profileCache.clear();
+  coreLimitedUntil = 0;
 };
 
 const searchGithubCandidates = async (
@@ -109,6 +164,10 @@ const searchGithubCandidates = async (
   resultLimit = 12,
 ): Promise<CandidateSearchResult> => {
   const normalizedQuery = normalizeSearchTerm(query);
+  const cacheKey = `${normalizedQuery.toLowerCase()}|${skillsFromQuery(query).join(',')}|${resultLimit}`;
+  const cachedSearch = searchCache.get(cacheKey);
+  if (cachedSearch && fresh(cachedSearch.at, SEARCH_TTL_MS)) return cachedSearch.result;
+
   const params = new URLSearchParams({
     q: `${normalizedQuery} fork:false`,
     sort: 'stars',
@@ -167,31 +226,36 @@ const searchGithubCandidates = async (
     .sort((a, b) => b.matches - a.matches || b.score - a.score)
     .slice(0, Math.max(1, resultLimit));
 
-  const candidates = await Promise.all(
-    seeds.map(async (seed) => {
-      try {
-        const details = await searchGithubUser(seed.candidate.login ?? '');
-        return {
-          ...details,
-          skills: [...seed.skills].slice(0, 6),
-          matched_repositories: seed.matches,
-          match_score: seed.score,
-        };
-      } catch {
-        return {
-          ...seed.candidate,
-          skills: [...seed.skills].slice(0, 6),
-          matched_repositories: seed.matches,
-          match_score: seed.score,
-        };
-      }
-    }),
-  );
+  let partial = false;
+  const candidates = await mapLimited(seeds, PROFILE_CONCURRENCY, async (seed) => {
+    const extras = {
+      skills: [...seed.skills].slice(0, 6),
+      matched_repositories: seed.matches,
+      match_score: seed.score,
+    };
+    const login = seed.candidate.login ?? '';
+    const cached = profileCache.get(login.toLowerCase());
+    // While GitHub's hourly limit is used up, only cached profiles load.
+    if (Date.now() < coreLimitedUntil && !(cached && fresh(cached.at, PROFILE_TTL_MS))) {
+      partial = true;
+      return { ...seed.candidate, ...extras };
+    }
+    try {
+      return { ...(await searchGithubUser(login)), ...extras };
+    } catch {
+      partial = true;
+      return { ...seed.candidate, ...extras };
+    }
+  });
 
-  return {
+  const result = {
     candidates,
     totalCount: payload.total_count,
   };
+  // A search with missing profiles isn't cached, so it fills in once the limit lifts.
+  if (partial) return result;
+  searchCache.set(cacheKey, { at: Date.now(), result });
+  return result;
 };
 
-export { searchGithubCandidates, searchGithubUser };
+export { resetGithubCache, searchGithubCandidates, searchGithubUser, skillsFromQuery };
