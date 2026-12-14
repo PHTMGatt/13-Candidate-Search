@@ -1,9 +1,16 @@
 import { useState } from 'react';
 import { IoClose, IoFolderOutline, IoLocationOutline, IoLogoGithub, IoPeopleOutline } from 'react-icons/io5';
 import type { Candidate } from '../interfaces/Candidate.interface';
+import {
+  candidateKey,
+  readCollection,
+  writeCollection,
+  STORAGE_FAILED,
+  type CandidateCollectionKey,
+} from '../utils/candidateStorage';
 
 type CandidateCollectionProps = {
-  storageKey: 'shortlistedCandidates' | 'storedCandidates';
+  storageKey: CandidateCollectionKey;
   eyebrow: string;
   title: string;
   description: string;
@@ -16,20 +23,6 @@ const formatCount = (value?: number) => {
   return value.toLocaleString();
 };
 
-const candidateKey = (candidate: Candidate) => String(candidate.id ?? candidate.login ?? 'unknown');
-
-const readStoredCandidates = (storageKey: CandidateCollectionProps['storageKey']): Candidate[] => {
-  const stored = localStorage.getItem(storageKey);
-  if (!stored) return [];
-
-  try {
-    return JSON.parse(stored) as Candidate[];
-  } catch {
-    localStorage.removeItem(storageKey);
-    return [];
-  }
-};
-
 const CandidateCollection = ({
   storageKey,
   eyebrow,
@@ -37,13 +30,15 @@ const CandidateCollection = ({
   description,
   emptyTitle,
 }: CandidateCollectionProps) => {
-  const [candidates, setCandidates] = useState<Candidate[]>(() => readStoredCandidates(storageKey));
+  const [candidates, setCandidates] = useState<Candidate[]>(() => readCollection(storageKey));
+  const [storageError, setStorageError] = useState('');
 
   const removeCandidate = (candidate: Candidate) => {
     const key = candidateKey(candidate);
     const updated = candidates.filter((item) => candidateKey(item) !== key);
-    localStorage.setItem(storageKey, JSON.stringify(updated));
-    setCandidates(updated);
+    const stored = writeCollection(storageKey, updated);
+    setStorageError(stored ? '' : STORAGE_FAILED);
+    if (stored) setCandidates(updated);
   };
 
   return (
@@ -56,6 +51,12 @@ const CandidateCollection = ({
         </div>
         <span className='saved-count'>{candidates.length} {candidates.length === 1 ? 'profile' : 'profiles'}</span>
       </div>
+
+      {storageError && (
+        <div className='status-panel' role='alert'>
+          <span>{storageError}</span>
+        </div>
+      )}
 
       {candidates.length > 0 ? (
         <div className='collection-grid'>

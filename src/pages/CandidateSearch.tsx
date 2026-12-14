@@ -9,44 +9,18 @@ import {
   IoLocationOutline,
   IoSearchOutline,
 } from 'react-icons/io5';
-import { searchGithubCandidates } from '../api/API';
+import { searchGithubCandidates, skillsFromQuery } from '../api/API';
+import { isAlreadySearching, latestOnly } from '../api/searchTurns';
 import type { Candidate } from '../interfaces/Candidate.interface';
 import CandidateCard from '../components/CandidateCard';
+import { candidateKey, readCollection, STORAGE_FAILED, toggleCollectionCandidate } from '../utils/candidateStorage';
 
 type ExperienceFilter = 'any' | 'junior' | 'mid' | 'senior';
 type SortMode = 'best' | 'followers' | 'repositories';
 type ViewMode = 'list' | 'grid';
 
-type StoredCollectionKey = 'shortlistedCandidates' | 'storedCandidates';
-
 const DEFAULT_QUERY = 'react developer';
 const DEFAULT_SKILLS = ['React', 'JavaScript', 'TypeScript'];
-
-const readCollection = (key: StoredCollectionKey): Candidate[] => {
-  const stored = localStorage.getItem(key);
-  if (!stored) return [];
-
-  try {
-    return JSON.parse(stored) as Candidate[];
-  } catch {
-    localStorage.removeItem(key);
-    return [];
-  }
-};
-
-const candidateKey = (candidate: Candidate) => String(candidate.id ?? candidate.login ?? 'unknown');
-
-const toggleCollectionCandidate = (key: StoredCollectionKey, candidate: Candidate) => {
-  const current = readCollection(key);
-  const targetKey = candidateKey(candidate);
-  const alreadyStored = current.some((item) => candidateKey(item) === targetKey);
-  const updated = alreadyStored
-    ? current.filter((item) => candidateKey(item) !== targetKey)
-    : [candidate, ...current];
-
-  localStorage.setItem(key, JSON.stringify(updated));
-  return updated;
-};
 
 const yearsOnGithub = (createdAt?: string) => {
   if (!createdAt) return null;
@@ -76,6 +50,11 @@ const CandidateSearch = () => {
   const [viewMode, setViewMode] = useState<ViewMode>('list');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [pendingQuery, setPendingQuery] = useState(DEFAULT_QUERY);
+  const [storageError, setStorageError] = useState('');
+  // Only the newest search may change the page.
+  const [startSearch] = useState(latestOnly);
+  const alreadySearching = isAlreadySearching(loading, query, pendingQuery);
   const [shortlisted, setShortlisted] = useState<Set<string>>(
     () => new Set(readCollection('shortlistedCandidates').map(candidateKey)),
   );
@@ -84,27 +63,24 @@ const CandidateSearch = () => {
   );
 
   useEffect(() => {
-    let cancelled = false;
+    const isLatest = startSearch();
 
     const loadInitialResults = async () => {
       try {
         const data = await searchGithubCandidates(DEFAULT_QUERY);
-        if (cancelled) return;
+        if (!isLatest()) return;
         setResults(data.candidates);
         setTotalCount(data.totalCount);
       } catch (err) {
-        if (cancelled) return;
+        if (!isLatest()) return;
         setError(err instanceof Error ? err.message : 'Unable to search GitHub candidates.');
       } finally {
-        if (!cancelled) setLoading(false);
+        if (isLatest()) setLoading(false);
       }
     };
 
     void loadInitialResults();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  }, [startSearch]);
 
   const filteredResults = useMemo(() => {
     const normalizedLocation = location.trim().toLowerCase();
@@ -132,19 +108,26 @@ const CandidateSearch = () => {
 
   const runSearch = async (event?: FormEvent) => {
     event?.preventDefault();
-    if (!query.trim() || loading) return;
+    if (!query.trim() || alreadySearching) return;
 
+    const isLatest = startSearch();
+    setPendingQuery(query.trim());
     setLoading(true);
     setError('');
 
     try {
       const data = await searchGithubCandidates(query);
+      if (!isLatest()) return;
       setResults(data.candidates);
       setTotalCount(data.totalCount);
+      // Skill chips from the previous search (e.g. the default React / JavaScript /
+      // TypeScript) would hide every result of a search like "python developer".
+      setSkills(skillsFromQuery(query));
     } catch (err) {
+      if (!isLatest()) return;
       setError(err instanceof Error ? err.message : 'Unable to search GitHub candidates.');
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
   };
 
@@ -173,11 +156,15 @@ const CandidateSearch = () => {
 
   const toggleShortlist = (candidate: Candidate) => {
     const updated = toggleCollectionCandidate('shortlistedCandidates', candidate);
+    setStorageError(updated ? '' : STORAGE_FAILED);
+    if (!updated) return;
     setShortlisted(new Set(updated.map(candidateKey)));
   };
 
   const toggleSaved = (candidate: Candidate) => {
     const updated = toggleCollectionCandidate('storedCandidates', candidate);
+    setStorageError(updated ? '' : STORAGE_FAILED);
+    if (!updated) return;
     setSaved(new Set(updated.map(candidateKey)));
   };
 
@@ -203,8 +190,8 @@ const CandidateSearch = () => {
             </button>
           )}
         </div>
-        <button type='submit' className='search-button' disabled={loading || !query.trim()}>
-          {loading ? 'Searching…' : 'Search'}
+        <button type='submit' className='search-button' disabled={alreadySearching || !query.trim()}>
+          {alreadySearching ? 'Searching…' : 'Search'}
         </button>
       </form>
 
@@ -267,7 +254,11 @@ const CandidateSearch = () => {
 
           <div className='filter-section'>
             <h2>Sort by</h2>
-            <select value={sortMode} onChange={(event) => setSortMode(event.target.value as SortMode)}>
+            <select
+              value={sortMode}
+              onChange={(event) => setSortMode(event.target.value as SortMode)}
+              aria-label='Sort results'
+            >
               <option value='best'>Best match</option>
               <option value='followers'>Most followers</option>
               <option value='repositories'>Most repositories</option>
@@ -290,11 +281,12 @@ const CandidateSearch = () => {
                   <option value='repositories'>Repositories</option>
                 </select>
               </label>
-              <div className='view-toggle' aria-label='Results view'>
+              <div className='view-toggle' role='group' aria-label='Results view'>
                 <button
                   type='button'
                   className={viewMode === 'grid' ? 'active' : ''}
                   onClick={() => setViewMode('grid')}
+                  aria-pressed={viewMode === 'grid'}
                   aria-label='Grid view'
                 >
                   <IoGridOutline aria-hidden='true' />
@@ -303,6 +295,7 @@ const CandidateSearch = () => {
                   type='button'
                   className={viewMode === 'list' ? 'active' : ''}
                   onClick={() => setViewMode('list')}
+                  aria-pressed={viewMode === 'list'}
                   aria-label='List view'
                 >
                   <IoListOutline aria-hidden='true' />
@@ -310,6 +303,12 @@ const CandidateSearch = () => {
               </div>
             </div>
           </div>
+
+          {storageError && (
+            <div className='status-panel' role='alert'>
+              <span>{storageError}</span>
+            </div>
+          )}
 
           {error ? (
             <div className='status-panel' role='alert'>
