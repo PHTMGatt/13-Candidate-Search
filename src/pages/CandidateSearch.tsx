@@ -1,4 +1,4 @@
-import { FormEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { FormEvent, KeyboardEvent, useEffect, useMemo, useState } from 'react';
 import {
   IoBriefcaseOutline,
   IoClose,
@@ -10,6 +10,7 @@ import {
   IoSearchOutline,
 } from 'react-icons/io5';
 import { searchGithubCandidates, skillsFromQuery } from '../api/API';
+import { isAlreadySearching, latestOnly } from '../api/searchTurns';
 import type { Candidate } from '../interfaces/Candidate.interface';
 import CandidateCard from '../components/CandidateCard';
 import { candidateKey, readCollection, toggleCollectionCandidate } from '../utils/candidateStorage';
@@ -50,9 +51,9 @@ const CandidateSearch = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [pendingQuery, setPendingQuery] = useState(DEFAULT_QUERY);
-  // Only the newest search may change the page: an older answer that arrives late is ignored.
-  const latestSearch = useRef(0);
-  const alreadySearching = loading && query.trim() === pendingQuery;
+  // Only the newest search may change the page.
+  const [startSearch] = useState(latestOnly);
+  const alreadySearching = isAlreadySearching(loading, query, pendingQuery);
   const [shortlisted, setShortlisted] = useState<Set<string>>(
     () => new Set(readCollection('shortlistedCandidates').map(candidateKey)),
   );
@@ -61,24 +62,24 @@ const CandidateSearch = () => {
   );
 
   useEffect(() => {
-    const search = ++latestSearch.current;
+    const isLatest = startSearch();
 
     const loadInitialResults = async () => {
       try {
         const data = await searchGithubCandidates(DEFAULT_QUERY);
-        if (search !== latestSearch.current) return;
+        if (!isLatest()) return;
         setResults(data.candidates);
         setTotalCount(data.totalCount);
       } catch (err) {
-        if (search !== latestSearch.current) return;
+        if (!isLatest()) return;
         setError(err instanceof Error ? err.message : 'Unable to search GitHub candidates.');
       } finally {
-        if (search === latestSearch.current) setLoading(false);
+        if (isLatest()) setLoading(false);
       }
     };
 
     void loadInitialResults();
-  }, []);
+  }, [startSearch]);
 
   const filteredResults = useMemo(() => {
     const normalizedLocation = location.trim().toLowerCase();
@@ -108,24 +109,24 @@ const CandidateSearch = () => {
     event?.preventDefault();
     if (!query.trim() || alreadySearching) return;
 
-    const search = ++latestSearch.current;
+    const isLatest = startSearch();
     setPendingQuery(query.trim());
     setLoading(true);
     setError('');
 
     try {
       const data = await searchGithubCandidates(query);
-      if (search !== latestSearch.current) return;
+      if (!isLatest()) return;
       setResults(data.candidates);
       setTotalCount(data.totalCount);
       // Skill chips from the previous search (e.g. the default React / JavaScript /
       // TypeScript) would hide every result of a search like "python developer".
       setSkills(skillsFromQuery(query));
     } catch (err) {
-      if (search !== latestSearch.current) return;
+      if (!isLatest()) return;
       setError(err instanceof Error ? err.message : 'Unable to search GitHub candidates.');
     } finally {
-      if (search === latestSearch.current) setLoading(false);
+      if (isLatest()) setLoading(false);
     }
   };
 

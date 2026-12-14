@@ -79,3 +79,17 @@ test('shortlist and save buttons say which candidate they act on', async () => {
   assert.match(on, /aria-label="Remove Ada Lovelace from shortlist"/);
   assert.match(on, /aria-label="Remove Ada Lovelace from saved"/);
 });
+
+test('a new search can start while another loads, and only the newest answer counts', async () => {
+  const { isAlreadySearching, latestOnly } = await vite.load('/src/api/searchTurns.ts');
+  assert.equal(isAlreadySearching(true, 'python developer', 'react developer'), false);
+  assert.equal(isAlreadySearching(true, ' react developer ', 'react developer'), true);
+  assert.equal(isAlreadySearching(false, 'react developer', 'react developer'), false);
+
+  const startSearch = latestOnly();
+  const older = startSearch();
+  assert.equal(older(), true);
+  const newer = startSearch();
+  assert.equal(older(), false);
+  assert.equal(newer(), true);
+});
