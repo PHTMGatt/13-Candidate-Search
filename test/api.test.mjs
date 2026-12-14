@@ -100,3 +100,32 @@ test('once GitHub says the hour is used up, the rest keep search data and stop c
   await api.searchGithubCandidates('python');
   assert.equal(calls.search, 2);
 });
+
+test('a repository search becomes a ranked list of people, and no request carries a token', async () => {
+  api.resetGithubCache();
+  const repo = (login, stars, { type = 'User', language = 'Python', topics = [] } = {}) => ({
+    owner: { id: login.length, login, avatar_url: '', html_url: `https://github.com/${login}`, type },
+    language, topics, stargazers_count: stars,
+  });
+  const sent = [];
+  globalThis.fetch = async (url, options) => {
+    sent.push(new Headers(options?.headers));
+    if (String(url).includes('/search/')) {
+      return json({ total_count: 5, items: [
+        repo('one-hit', 9000),
+        repo('company', 8000, { type: 'Organization' }),
+        repo('regular', 50, { topics: ['docker'] }),
+        repo('regular', 40, { language: 'Rust' }),
+        repo('small', 10),
+      ] });
+    }
+    return json({ login: String(url).split('/users/')[1] });
+  };
+  const { candidates } = await api.searchGithubCandidates('python');
+
+  // Two matching projects beat one popular one, stars break the tie, and companies are not candidates.
+  assert.deepEqual(candidates.map((c) => c.login), ['regular', 'one-hit', 'small']);
+  assert.deepEqual(candidates[0].skills, ['Python', 'Docker', 'Rust']);
+  assert.equal(candidates[0].matched_repositories, 2);
+  assert.ok(sent.length > 1 && sent.every((headers) => !headers.has('authorization')));
+});
