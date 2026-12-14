@@ -232,7 +232,7 @@ const searchGithubCandidates = async (
   let partial = false;
   const candidates = await mapLimited(seeds, PROFILE_CONCURRENCY, async (seed) => {
     const extras = {
-      skills: [...seed.skills].slice(0, 6),
+      skills: [...new Set([...querySkills, ...seed.skills])].slice(0, 6),
       matched_repositories: seed.matches,
       match_score: seed.score,
     };

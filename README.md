@@ -8,7 +8,7 @@ Find developers on GitHub by what they build. Search a skill, filter the people 
 
 ![Candidate Scout search results](docs/screenshot.png)
 
-Solo project by Bryen Gatt. It began as a coursework app in 2025 and was rebuilt in 2026 around real project search. React, TypeScript and Vite, with no backend.
+Solo project by Bryen Gatt. It started from bootcamp starter code in 2025 (project setup, page shells and the first GitHub profile calls), where Bryen built the search page, the candidate card and the saved list. It was rebuilt in 2026 around real project search. React, TypeScript and Vite, with no backend.
 
 ## What it does
 

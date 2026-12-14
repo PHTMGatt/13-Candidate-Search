@@ -134,3 +134,16 @@ test('a repository search becomes a ranked list of people, and no request carrie
   assert.equal(candidates[0].matched_repositories, 2);
   assert.ok(sent.length > 1 && sent.every((headers) => !headers.has('authorization')));
 });
+
+test('the searched skill is never cut from a long list, so that person is not hidden', async () => {
+  api.resetGithubCache();
+  globalThis.fetch = async (url) => (String(url).includes('/search/')
+    ? json({ total_count: 1, items: [{
+      owner: { id: 1, login: 'busy', avatar_url: '', html_url: 'https://github.com/busy', type: 'User' },
+      language: 'TypeScript', topics: ['nextjs', 'tailwind', 'postgres', 'docker', 'aws', 'react'], stargazers_count: 1,
+    }] })
+    : json({ login: 'busy' }));
+  const { candidates } = await api.searchGithubCandidates('react developer');
+  assert.ok(candidates[0].skills.includes('React'), candidates[0].skills.join());
+  assert.equal(candidates[0].skills.length, 6);
+});
