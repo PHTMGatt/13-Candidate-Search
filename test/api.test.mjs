@@ -33,6 +33,11 @@ test('a 429 from GitHub is reported as a rate limit', async () => {
   await assert.rejects(api.searchGithubCandidates('react'), /rate limit/i);
 });
 
+test('no connection is explained in plain words', async () => {
+  globalThis.fetch = async () => { throw new TypeError('Failed to fetch'); };
+  await assert.rejects(api.searchGithubCandidates('react'), /Could not reach GitHub/);
+});
+
 // A fake GitHub: one search result with `owners` repo owners, and profiles.
 const fakeGithub = ({ owners, profileStatus = () => 200, headers = () => ({}) }) => {
   const calls = { search: 0, users: [], inFlight: 0, maxInFlight: 0 };

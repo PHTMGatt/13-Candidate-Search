@@ -177,6 +177,9 @@ const searchGithubCandidates = async (
 
   const response = await fetch(`https://api.github.com/search/repositories?${params.toString()}`, {
     headers: githubHeaders,
+  }).catch(() => {
+    // Browsers only say "Failed to fetch" here.
+    throw new Error('Could not reach GitHub. Check your connection and try again.');
   });
 
   ensureOk(response);
