@@ -79,6 +79,8 @@ test('profiles load at most 4 at a time', async () => {
   const calls = fakeGithub({ owners: Array.from({ length: 12 }, (_, i) => `u${i}`) });
   const { candidates } = await api.searchGithubCandidates('python');
   assert.equal(candidates.length, 12);
+  // A reply without rate-limit headers is not a used-up limit.
+  assert.equal(calls.users.length, 12);
   assert.ok(calls.maxInFlight <= 4, `max in flight ${calls.maxInFlight}`);
 });
 

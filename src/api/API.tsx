@@ -114,9 +114,9 @@ let coreLimitedUntil = 0;
 const fresh = (at: number, ttl: number) => Date.now() - at < ttl;
 
 const noteRateLimit = (response: Response) => {
-  const remaining = Number(response.headers.get('x-ratelimit-remaining'));
+  const remaining = response.headers.get('x-ratelimit-remaining');
   const reset = Number(response.headers.get('x-ratelimit-reset'));
-  const limited = response.status === 403 || response.status === 429 || remaining === 0;
+  const limited = response.status === 403 || response.status === 429 || remaining === '0';
   if (limited) {
     coreLimitedUntil = Number.isFinite(reset) && reset > 0 ? reset * 1000 : Date.now() + 60_000;
   }
