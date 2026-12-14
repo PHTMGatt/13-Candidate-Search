@@ -5,6 +5,7 @@ import {
   candidateKey,
   readCollection,
   writeCollection,
+  STORAGE_FAILED,
   type CandidateCollectionKey,
 } from '../utils/candidateStorage';
 
@@ -30,12 +31,14 @@ const CandidateCollection = ({
   emptyTitle,
 }: CandidateCollectionProps) => {
   const [candidates, setCandidates] = useState<Candidate[]>(() => readCollection(storageKey));
+  const [storageError, setStorageError] = useState('');
 
   const removeCandidate = (candidate: Candidate) => {
     const key = candidateKey(candidate);
     const updated = candidates.filter((item) => candidateKey(item) !== key);
-    writeCollection(storageKey, updated);
-    setCandidates(updated);
+    const stored = writeCollection(storageKey, updated);
+    setStorageError(stored ? '' : STORAGE_FAILED);
+    if (stored) setCandidates(updated);
   };
 
   return (
@@ -48,6 +51,12 @@ const CandidateCollection = ({
         </div>
         <span className='saved-count'>{candidates.length} {candidates.length === 1 ? 'profile' : 'profiles'}</span>
       </div>
+
+      {storageError && (
+        <div className='status-panel' role='alert'>
+          <span>{storageError}</span>
+        </div>
+      )}
 
       {candidates.length > 0 ? (
         <div className='collection-grid'>

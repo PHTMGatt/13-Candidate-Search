@@ -56,3 +56,15 @@ test('a full storage quota does not throw when saving', () => {
   assert.equal(store.writeCollection('storedCandidates', [ada]), false);
   assert.doesNotThrow(() => store.toggleCollectionCandidate('storedCandidates', ada));
 });
+
+test('a list that could not be written is not reported as changed', () => {
+  store.toggleCollectionCandidate('storedCandidates', ada);
+  const full = memoryStorage({ storedCandidates: localStorage.getItem('storedCandidates') });
+  full.setItem = () => {
+    throw new Error('QuotaExceededError');
+  };
+  installStorage(full);
+  assert.equal(store.toggleCollectionCandidate('storedCandidates', linus), null);
+  assert.equal(store.toggleCollectionCandidate('storedCandidates', ada), null);
+  assert.deepEqual(store.readCollection('storedCandidates'), [ada]);
+});

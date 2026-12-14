@@ -13,7 +13,7 @@ import { searchGithubCandidates, skillsFromQuery } from '../api/API';
 import { isAlreadySearching, latestOnly } from '../api/searchTurns';
 import type { Candidate } from '../interfaces/Candidate.interface';
 import CandidateCard from '../components/CandidateCard';
-import { candidateKey, readCollection, toggleCollectionCandidate } from '../utils/candidateStorage';
+import { candidateKey, readCollection, STORAGE_FAILED, toggleCollectionCandidate } from '../utils/candidateStorage';
 
 type ExperienceFilter = 'any' | 'junior' | 'mid' | 'senior';
 type SortMode = 'best' | 'followers' | 'repositories';
@@ -51,6 +51,7 @@ const CandidateSearch = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [pendingQuery, setPendingQuery] = useState(DEFAULT_QUERY);
+  const [storageError, setStorageError] = useState('');
   // Only the newest search may change the page.
   const [startSearch] = useState(latestOnly);
   const alreadySearching = isAlreadySearching(loading, query, pendingQuery);
@@ -155,11 +156,15 @@ const CandidateSearch = () => {
 
   const toggleShortlist = (candidate: Candidate) => {
     const updated = toggleCollectionCandidate('shortlistedCandidates', candidate);
+    setStorageError(updated ? '' : STORAGE_FAILED);
+    if (!updated) return;
     setShortlisted(new Set(updated.map(candidateKey)));
   };
 
   const toggleSaved = (candidate: Candidate) => {
     const updated = toggleCollectionCandidate('storedCandidates', candidate);
+    setStorageError(updated ? '' : STORAGE_FAILED);
+    if (!updated) return;
     setSaved(new Set(updated.map(candidateKey)));
   };
 
@@ -298,6 +303,12 @@ const CandidateSearch = () => {
               </div>
             </div>
           </div>
+
+          {storageError && (
+            <div className='status-panel' role='alert'>
+              <span>{storageError}</span>
+            </div>
+          )}
 
           {error ? (
             <div className='status-panel' role='alert'>

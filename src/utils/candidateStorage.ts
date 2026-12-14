@@ -49,6 +49,9 @@ export const writeCollection = (key: CandidateCollectionKey, candidates: Candida
   }
 };
 
+export const STORAGE_FAILED = "Couldn't save that change. This browser's storage is full or blocked.";
+
+// Returns the new list, or null when it could not be stored.
 export const toggleCollectionCandidate = (key: CandidateCollectionKey, candidate: Candidate) => {
   const current = readCollection(key);
   const targetKey = candidateKey(candidate);
@@ -57,6 +60,5 @@ export const toggleCollectionCandidate = (key: CandidateCollectionKey, candidate
     ? current.filter((item) => candidateKey(item) !== targetKey)
     : [candidate, ...current];
 
-  writeCollection(key, updated);
-  return updated;
+  return writeCollection(key, updated) ? updated : null;
 };
